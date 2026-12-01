@@ -67,6 +67,13 @@
     .btn-soluciones-suave:hover {
       background-color: #ef5350;
     }
+    @keyframes pulsoDestacado {
+      0%, 100% { box-shadow: 0 0 0 4px rgba(244, 63, 94, 0.35); }
+      50% { box-shadow: 0 0 0 10px rgba(244, 63, 94, 0.12); }
+    }
+    .tema-destacado {
+      animation: pulsoDestacado 1.4s ease-in-out 2;
+    }
   </style>
 </head>
 <body class="bg-slate-100 text-slate-800 antialiased min-h-screen flex flex-col justify-between selection:bg-rose-400 selection:text-white">
@@ -1644,14 +1651,169 @@
       }
     };
 
-    function crearTarjetaTema(tema) {
+    function normalizarTexto(str) {
+      return (str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/º|ª/g, '');
+    }
+
+    function obtenerIndiceBuscador() {
+      const indice = [];
+      Object.entries(catalogo).forEach(([bloqueKey, bloque]) => {
+        Object.entries(bloque.cursos).forEach(([cursoKey, curso]) => {
+          if (curso.ramas) {
+            Object.entries(curso.ramas).forEach(([ramaKey, rama]) => {
+              rama.temas.forEach((tema, idx) => {
+                indice.push({
+                  titulo: tema.titulo,
+                  bloqueNombre: bloque.nombre,
+                  bloqueIcono: bloque.icono,
+                  cursoNombre: curso.nombre,
+                  ramaNombre: rama.nombre,
+                  ruta: `${bloqueKey}/${cursoKey}/${ramaKey}?tema=${idx}`,
+                  etiquetaRuta: `${curso.nombre} · ${rama.nombre}`,
+                  buscable: normalizarTexto(`${tema.titulo} ${bloque.nombre} ${curso.nombre} ${rama.nombre}`)
+                });
+              });
+            });
+          } else if (curso.temas) {
+            curso.temas.forEach((tema, idx) => {
+              indice.push({
+                titulo: tema.titulo,
+                bloqueNombre: bloque.nombre,
+                bloqueIcono: bloque.icono,
+                cursoNombre: curso.nombre,
+                ramaNombre: '',
+                ruta: `${bloqueKey}/${cursoKey}?tema=${idx}`,
+                etiquetaRuta: `${bloque.nombre} · ${curso.nombre}`,
+                buscable: normalizarTexto(`${tema.titulo} ${bloque.nombre} ${curso.nombre}`)
+              });
+            });
+          }
+        });
+      });
+      return indice;
+    }
+
+    const indiceBuscador = obtenerIndiceBuscador();
+    let resultadosActuales = [];
+    let indiceSeleccionadoBuscador = -1;
+
+    function ejecutarBusqueda(valor) {
+      const contenedor = document.getElementById('resultados-buscador');
+      const btnLimpiar = document.getElementById('btn-limpiar-buscador');
+      if (!contenedor) return;
+
+      const consulta = normalizarTexto(valor).trim();
+      if (btnLimpiar) {
+        btnLimpiar.classList.toggle('hidden', consulta.length === 0);
+      }
+
+      if (!consulta) {
+        resultadosActuales = [];
+        indiceSeleccionadoBuscador = -1;
+        contenedor.innerHTML = '';
+        contenedor.classList.add('hidden');
+        return;
+      }
+
+      const palabras = consulta.split(/\s+/).filter(Boolean);
+      resultadosActuales = indiceBuscador.filter(item =>
+        palabras.every(p => item.buscable.includes(p))
+      );
+      indiceSeleccionadoBuscador = resultadosActuales.length > 0 ? 0 : -1;
+      renderizarResultadosBuscador();
+    }
+
+    function renderizarResultadosBuscador() {
+      const contenedor = document.getElementById('resultados-buscador');
+      if (!contenedor) return;
+
+      contenedor.classList.remove('hidden');
+
+      if (resultadosActuales.length === 0) {
+        contenedor.innerHTML = `
+          <div class="px-5 py-4 text-sm sm:text-base text-slate-500 text-center">
+            No se ha encontrado ningún tema. Prueba con palabras como <strong>ecuaciones</strong>, <strong>Gauss</strong>, <strong>derivadas</strong> o <strong>átomo</strong>.
+          </div>
+        `;
+        return;
+      }
+
+      contenedor.innerHTML = resultadosActuales.slice(0, 12).map((item, idx) => {
+        const activo = idx === indiceSeleccionadoBuscador;
+        return `
+          <button
+            type="button"
+            onclick="irA('${item.ruta}')"
+            onmouseenter="indiceSeleccionadoBuscador=${idx}"
+            class="w-full text-left px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 transition cursor-pointer border-b border-slate-100 last:border-b-0 ${activo ? 'bg-rose-50' : 'hover:bg-slate-50'}"
+          >
+            <div class="min-w-0">
+              <div class="font-display font-bold text-base sm:text-lg text-slate-900 truncate">
+                ${item.titulo}
+              </div>
+              <div class="text-xs sm:text-sm font-semibold text-slate-500 flex items-center gap-1.5 mt-0.5">
+                <span>${item.bloqueIcono}</span>
+                <span>${item.etiquetaRuta}</span>
+              </div>
+            </div>
+            <span class="shrink-0 text-rose-500 font-bold text-sm flex items-center gap-1">
+              <span>Ir</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </span>
+          </button>
+        `;
+      }).join('');
+
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function limpiarBuscador() {
+      const input = document.getElementById('input-buscador');
+      if (input) {
+        input.value = '';
+        input.focus();
+      }
+      ejecutarBusqueda('');
+    }
+
+    function manejarTeclaBuscador(e) {
+      if (e.key === 'Escape') {
+        limpiarBuscador();
+        return;
+      }
+      if (resultadosActuales.length === 0) return;
+
+      const totalVisibles = Math.min(resultadosActuales.length, 12);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        indiceSeleccionadoBuscador = (indiceSeleccionadoBuscador + 1) % totalVisibles;
+        renderizarResultadosBuscador();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        indiceSeleccionadoBuscador = (indiceSeleccionadoBuscador - 1 + totalVisibles) % totalVisibles;
+        renderizarResultadosBuscador();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        const objetivo = resultadosActuales[indiceSeleccionadoBuscador >= 0 ? indiceSeleccionadoBuscador : 0];
+        if (objetivo) irA(objetivo.ruta);
+      }
+    }
+
+    function crearTarjetaTema(tema, idx = 0, destacado = false) {
       const etiquetaTeoria = tema.textoTeoria || "Formulario / Cómo resolver";
       const urlSoluciones = tema.solucionesUrl || tema.ejerciciosUrl;
       const esPdf = tema.teoriaUrl && tema.teoriaUrl.endsWith('.pdf');
       const targetAttr = esPdf ? 'target="_blank"' : '';
+      const clasesDestacado = destacado
+        ? 'border-rose-400 ring-4 ring-rose-300/60 shadow-xl tema-destacado'
+        : 'border-slate-200 hover:border-slate-300 shadow-sm hover:shadow-lg';
 
       return `
-        <div class="bg-white rounded-3xl border-2 border-slate-200 hover:border-slate-300 p-5 flex flex-col justify-between transition shadow-sm hover:shadow-lg">
+        <div id="tema-card-${idx}" class="bg-white rounded-3xl border-2 ${clasesDestacado} p-5 flex flex-col justify-between transition">
           <div>
             <!-- TÍTULO DEL TEMA MÁS GRANDE -->
             <h4 class="font-display font-extrabold text-xl sm:text-2xl text-slate-900 text-center leading-tight mb-4">
@@ -1690,16 +1852,20 @@
     }
 
     function volverAtras() {
-      const hash = window.location.hash.replace(/^#\/?/, '');
-      const partes = hash ? hash.split('/') : [];
+      const rawHash = window.location.hash.replace(/^#\/?/, '');
+      const rutaLimpia = rawHash.split('?')[0];
+      const partes = rutaLimpia ? rutaLimpia.split('/') : [];
       partes.pop();
       irA(partes.join('/'));
     }
 
     function actualizarVista() {
-      const hash = window.location.hash.replace(/^#\/?/, '');
-      const partes = hash ? hash.split('/') : [];
+      const rawHash = window.location.hash.replace(/^#\/?/, '');
+      const [rutaLimpia, queryStr] = rawHash.split('?');
+      const partes = rutaLimpia ? rutaLimpia.split('/') : [];
       const [bloqueKey, cursoKey, ramaKey] = partes;
+      const params = new URLSearchParams(queryStr || '');
+      const temaDestacadoIdx = params.has('tema') ? parseInt(params.get('tema'), 10) : -1;
 
       const vista = document.getElementById('vista-actual');
       const barraNav = document.getElementById('barra-navegacion');
@@ -1710,12 +1876,45 @@
       vista.classList.add('fade-in');
 
       // ==========================================================
-      // PASO 1: PÁGINA PRINCIPAL (MATEMÁTICAS vs FÍSICA Y QUÍMICA)
+      // PASO 1: PÁGINA PRINCIPAL (BUSCADOR + MATEMÁTICAS vs FÍSICA Y QUÍMICA)
       // ==========================================================
       if (!bloqueKey || !catalogo[bloqueKey]) {
         barraNav.classList.add('hidden');
+        resultadosActuales = [];
+        indiceSeleccionadoBuscador = -1;
         vista.innerHTML = `
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-3xl mx-auto pt-2">
+          <!-- BUSCADOR DE TEMAS -->
+          <div class="max-w-2xl mx-auto mb-9 relative">
+            <div class="flex items-center bg-white rounded-2xl border-2 border-slate-200 focus-within:border-rose-400 focus-within:ring-4 focus-within:ring-rose-100 shadow-md px-4 py-3.5 transition">
+              <i data-lucide="search" class="w-6 h-6 text-slate-400 shrink-0 mr-3"></i>
+              <input
+                id="input-buscador"
+                type="text"
+                autocomplete="off"
+                placeholder="Busca tu tema (ej: ecuaciones, Gauss, derivadas, átomo...)"
+                oninput="ejecutarBusqueda(this.value)"
+                onkeydown="manejarTeclaBuscador(event)"
+                class="w-full bg-transparent text-base sm:text-lg font-medium text-slate-800 placeholder-slate-400 focus:outline-none"
+              >
+              <button
+                id="btn-limpiar-buscador"
+                type="button"
+                onclick="limpiarBuscador()"
+                aria-label="Limpiar búsqueda"
+                class="hidden ml-2 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <i data-lucide="x" class="w-5 h-5"></i>
+              </button>
+            </div>
+
+            <!-- DESPLEGABLE DE RESULTADOS -->
+            <div
+              id="resultados-buscador"
+              class="hidden mt-2 bg-white rounded-2xl border-2 border-slate-200 shadow-xl overflow-hidden max-h-96 overflow-y-auto"
+            ></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-3xl mx-auto pt-1">
             
             <!-- BLOQUE MATEMÁTICAS -->
             <button onclick="irA('matematicas')" class="group bg-white rounded-3xl border-4 border-rose-200 hover:border-rose-400 p-8 sm:p-10 text-center shadow-lg hover:shadow-2xl transition-all duration-200 transform hover:-translate-y-1 cursor-pointer flex flex-col items-center justify-center gap-4">
@@ -1857,12 +2056,21 @@
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          ${listaTemas.map(t => crearTarjetaTema(t)).join('')}
+          ${listaTemas.map((t, idx) => crearTarjetaTema(t, idx, idx === temaDestacadoIdx)).join('')}
         </div>
       `;
 
       if (window.lucide) lucide.createIcons();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (temaDestacadoIdx >= 0) {
+        const tarjeta = document.getElementById(`tema-card-${temaDestacadoIdx}`);
+        if (tarjeta) {
+          setTimeout(() => tarjeta.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+        } else {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     }
 
     window.addEventListener('hashchange', actualizarVista);
